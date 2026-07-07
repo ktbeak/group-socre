@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모둠 점수판</title>
+    
+    <!-- Tailwind CSS 실시간 컴파일러 (별도 CSS 파일 불필요) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 커스텀 애니메이션 및 스크롤바 숨김 처리 -->
+    <style>
+        @keyframes scoreBump {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.4); color: #fbbf24; text-shadow: 0 10px 15px -3px rgba(251, 191, 36, 0.5); }
+            100% { transform: scale(1); }
+        }
+        .animate-score {
+            animation: scoreBump 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
+
+    <!-- Header 영역 -->
+    <header class="bg-white shadow-sm px-6 py-4 flex flex-wrap items-center justify-between sticky top-0 z-10 gap-4">
+        <div>
+            <h1 class="text-2xl md:text-3xl font-extrabold text-slate-800 tracking-tight flex items-center gap-2">
+                🏆 모둠 점수판 <span class="text-sm font-normal text-slate-500 bg-slate-100 px-2 py-1 rounded-md hidden sm:inline-block">Auto-saved</span>
+            </h1>
+        </div>
+        
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+            <button id="btn-undo" onclick="handleUndo()" class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-semibold transition-all bg-slate-100 text-slate-400 cursor-not-allowed">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></svg>
+                <span id="undo-count" class="hidden text-xs bg-slate-600 px-1.5 rounded-full text-white">0</span>
+            </button>
+            
+            <button onclick="handleAddTeam()" class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-4 py-2 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl font-semibold transition-all active:scale-95">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                모둠 추가
+            </button>
+
+            <button onclick="handleResetScores()" class="flex-1 sm:flex-none flex items-center justify-center p-2 bg-red-50 text-red-500 hover:bg-red-100 rounded-xl transition-all active:scale-95" title="점수 초기화">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content (카드 그리드) -->
+    <main class="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
+        <div id="teams-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6 max-w-7xl mx-auto">
+            <!-- 자바스크립트를 통해 모둠 카드가 여기에 렌더링 됩니다. -->
+        </div>
+    </main>
+
+    <!-- Confirm Modal -->
+    <div id="modal-backdrop" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-opacity duration-300 hidden">
+        <div class="bg-white rounded-2xl p-6 md:p-8 max-w-sm w-full shadow-2xl transform transition-all scale-100">
+            <h2 id="modal-title" class="text-2xl font-bold text-gray-800 mb-3">모달 제목</h2>
+            <p id="modal-message" class="text-gray-600 mb-8 leading-relaxed">모달 내용</p>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl font-medium transition-colors">취소</button>
+                <button onclick="confirmModal()" class="px-5 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-xl font-medium shadow-md shadow-red-500/30 transition-all">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 순수 JavaScript 로직 -->
+    <script>
+        // 상수 및 SVG 아이콘 정의
+        const COLORS = [
+            'bg-red-500', 'bg-blue-500', 'bg-green-500', 'bg-yellow-500', 
+            'bg-purple-500', 'bg-pink-500', 'bg-indigo-500', 'bg-teal-500'
+        ];
+        
+        const DEFAULT_TEAMS = [
+            { id: 't1', name: '1모둠', score: 0, color: COLORS[0] },
+            { id: 't2', name: '2모둠', score: 0, color: COLORS[1] },
+            { id: 't3', name: '3모둠', score: 0, color: COLORS[2] },
+            { id: 't4', name: '4모둠', score: 0, color: COLORS[3] }
+        ];
+
+        const CROWN_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="#fbbf24" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="2 4 5 15 12 11 19 15 22 4 17 8 12 2 7 8 2 4" /><rect x="3" y="17" width="18" height="4" rx="1" /></svg>`;
+        const CLOSE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+
+        // 전역 상태 (State)
+        let teams = [];
+        let history = [];
+        let currentConfirmAction = null;
+
+        // 브라우저 내장 사운드 합성 (Web Audio API)
+        const playSound = (type) => {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                
+                const ctx = new AudioContext();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                const now = ctx.currentTime;
+
+                if (type === 'up') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(659.25, now);
+                    osc.frequency.exponentialRampToValueAtTime(880, now + 0.1); 
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.linearRampToValueAtTime(0.3, now + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                } else if (type === 'big_up') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.05);
+                    osc.frequency.setValueAtTime(783.99, now + 0.1);
+                    osc.frequency.setValueAtTime(1046.50, now + 0.15);
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.linearRampToValueAtTime(0.15, now + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                } else if (type === 'down') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(329.63, now);
+                    osc.frequency.exponentialRampToValueAtTime(164.81, now + 0.15);
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.linearRampToValueAtTime(0.3, now + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                } else if (type === 'ui') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(400, now);
+                    osc.frequency.exponentialRampToValueAtTime(200, now + 0.05);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                    osc.start(now);
+                    osc.stop(now + 0.05);
+                }
+            } catch (e) { console.warn("Audio playback failed"); }
+        };
+
+        // 초기화 및 데이터 로드
+        function init() {
+            const saved = localStorage.getItem('modum-scores');
+            if (saved) {
+                try { teams = JSON.parse(saved); } catch (e) { teams = JSON.parse(JSON.stringify(DEFAULT_TEAMS)); }
+            } else {
+                teams = JSON.parse(JSON.stringify(DEFAULT_TEAMS));
+            }
+            renderTeams();
+            updateHeader();
+        }
+
+        // 로컬 스토리지 저장
+        function saveState() {
+            localStorage.setItem('modum-scores', JSON.stringify(teams));
+        }
+
+        // 실행 취소 스택 저장
+        function saveHistory() {
+            history.push(JSON.parse(JSON.stringify(teams)));
+            updateHeader();
+        }
+
+        // 헤더 UI 업데이트 (Undo 버튼 활성화/비활성화)
+        function updateHeader() {
+            const undoBtn = document.getElementById('btn-undo');
+            const undoCount = document.getElementById('undo-count');
+            
+            if (history.length === 0) {
+                undoBtn.className = "flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-semibold transition-all bg-slate-100 text-slate-400 cursor-not-allowed";
+                undoCount.classList.add('hidden');
+            } else {
+                undoBtn.className = "flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-semibold transition-all bg-slate-800 text-white hover:bg-slate-700 shadow-md active:scale-95";
+                undoCount.classList.remove('hidden');
+                undoCount.innerText = history.length;
+            }
+        }
+
+        // 화면 렌더링 함수
+        function renderTeams() {
+            const container = document.getElementById('teams-container');
+            const maxScore = teams.length > 0 ? Math.max(...teams.map(t => t.score)) : 0;
+            const topTeams = maxScore > 0 ? teams.filter(t => t.score === maxScore).map(t => t.id) : [];
+
+            if (teams.length === 0) {
+                container.innerHTML = `<div class="col-span-full py-20 text-center text-slate-400"><p class="text-lg">모둠이 없습니다. 우측 상단의 '모둠 추가'를 눌러 시작하세요.</p></div>`;
+                return;
+            }
+
+            container.innerHTML = teams.map(team => {
+                const isTop = topTeams.includes(team.id);
+                
+                return `
+                <div class="relative bg-white rounded-3xl p-6 shadow-sm border border-slate-100 transition-all duration-300 transform hover:shadow-lg hover:-translate-y-1 ${isTop ? 'ring-4 ring-yellow-400 shadow-yellow-100/50' : ''}">
+                    ${isTop ? `<div class="absolute -top-5 -right-3 animate-bounce z-10 drop-shadow-md">${CROWN_ICON}</div>` : ''}
+                    
+                    <button onclick="handleDeleteTeam('${team.id}')" class="absolute top-4 right-4 text-slate-300 hover:text-red-500 transition-colors" title="이 모둠 삭제">
+                        ${CLOSE_ICON}
+                    </button>
+
+                    <div class="flex items-center gap-3 mb-6 pr-8">
+                        <div class="w-6 h-6 rounded-full shadow-inner ${team.color}"></div>
+                        <input type="text" value="${team.name}" onchange="handleNameChange('${team.id}', this.value)" class="text-2xl font-bold text-slate-700 bg-transparent border-b-2 border-transparent hover:border-slate-200 focus:border-indigo-500 focus:outline-none transition-colors w-full p-1" placeholder="모둠명 입력" />
+                    </div>
+
+                    <div class="flex justify-center items-center h-32 mb-6 bg-slate-50 rounded-2xl shadow-inner overflow-hidden">
+                        <div class="relative">
+                            <span id="score-${team.id}" class="block text-7xl font-black tabular-nums tracking-tighter ${isTop ? 'text-slate-800' : 'text-slate-700'}" style="transition: color 0.3s">
+                                ${team.score}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-2">
+                        <div class="flex gap-2">
+                            <button onclick="handleScoreChange('${team.id}', 5)" class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-lg rounded-xl transition-colors active:bg-slate-300">+5</button>
+                            <button onclick="handleScoreChange('${team.id}', 10)" class="flex-1 py-3 text-white font-bold text-lg rounded-xl transition-all shadow-md hover:brightness-110 active:brightness-90 ${team.color}">+10</button>
+                        </div>
+                        <div class="flex gap-2 mt-1">
+                            <button onclick="handleScoreChange('${team.id}', -1)" class="flex-1 py-2 bg-slate-50 hover:bg-slate-100 text-slate-500 font-medium rounded-lg border border-slate-200 transition-colors active:bg-slate-200">-1 점</button>
+                            <button onclick="handleScoreChange('${team.id}', 1)" class="flex-1 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 font-bold rounded-lg border border-slate-200 transition-colors active:bg-slate-200">+1 점</button>
+                        </div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        // 액션 핸들러
+        window.handleScoreChange = function(id, delta) {
+            if (delta > 1) playSound('big_up');
+            else if (delta === 1) playSound('up');
+            else if (delta < 0) playSound('down');
+
+            saveHistory();
+            const team = teams.find(t => t.id === id);
+            if (team) {
+                team.score += delta;
+                saveState();
+                renderTeams();
+
+                // 애니메이션 트리거 (DOM reflow 활용)
+                const scoreElement = document.getElementById(`score-${id}`);
+                if (scoreElement) {
+                    scoreElement.classList.remove('animate-score');
+                    void scoreElement.offsetWidth; 
+                    scoreElement.classList.add('animate-score');
+                    setTimeout(() => { if(scoreElement) scoreElement.classList.remove('animate-score'); }, 400);
+                }
+            }
+        };
+
+        window.handleNameChange = function(id, value) {
+            const team = teams.find(t => t.id === id);
+            if (team) {
+                team.name = value;
+                saveState();
+                // input 포커스 유지를 위해 renderTeams()는 호출하지 않음
+            }
+        };
+
+        window.handleUndo = function() {
+            if (history.length === 0) return;
+            playSound('ui');
+            teams = history.pop();
+            saveState();
+            renderTeams();
+            updateHeader();
+        };
+
+        window.handleAddTeam = function() {
+            playSound('ui');
+            saveHistory();
+            const newId = `t${Date.now()}`;
+            const nextNumber = teams.length + 1;
+            const randomColor = COLORS[teams.length % COLORS.length];
+            
+            teams.push({ id: newId, name: `${nextNumber}모둠`, score: 0, color: randomColor });
+            saveState();
+            renderTeams();
+        };
+
+        // 모달 제어 로직
+        function showModal(title, message, onConfirm) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-message').innerText = message;
+            currentConfirmAction = onConfirm;
+            document.getElementById('modal-backdrop').classList.remove('hidden');
+        }
+
+        window.closeModal = function() {
+            document.getElementById('modal-backdrop').classList.add('hidden');
+            currentConfirmAction = null;
+        };
+
+        window.confirmModal = function() {
+            if (currentConfirmAction) currentConfirmAction();
+            closeModal();
+        };
+
+        window.handleDeleteTeam = function(id) {
+            playSound('ui');
+            showModal('모둠 삭제', '정말로 이 모둠을 삭제하시겠습니까?', () => {
+                saveHistory();
+                teams = teams.filter(t => t.id !== id);
+                saveState();
+                renderTeams();
+            });
+        };
+
+        window.handleResetScores = function() {
+            playSound('ui');
+            showModal('점수 초기화', '모든 모둠의 점수를 0점으로 초기화하시겠습니까? (이전 기록은 복구할 수 없습니다)', () => {
+                saveHistory();
+                teams.forEach(t => t.score = 0);
+                saveState();
+                renderTeams();
+            });
+        };
+
+        // 앱 시작
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
